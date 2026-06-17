@@ -1,0 +1,193 @@
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
+
+-- ID Ikon Pedang untuk diletakkan di depan tab menu
+local SwordIconID = "rbxassetid://10871221153" 
+
+-- Global Variables untuk Fitur Cheat
+getgenv().SilentAim = false
+getgenv().ESP = false
+getgenv().Noclip = false
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local RunService = game:GetService("RunService")
+
+-- 1. Membuat Window Utama (Menggunakan tema paling gelap secara lalai)
+local Window = WindUI:CreateWindow({
+    Title = "Gojo Hub",
+    Icon = "rbxassetid://0", -- Tiada ikon Gojo
+    Author = "Raykal",
+    Folder = "WindUI_Config",
+    Size = UDim2.fromOffset(580, 460),
+    Transparent = false, -- Dimatikan transparent supaya warna hitam lebih pekat
+    Theme = "Dark",
+})
+
+-- 2. INJEKSI VISUAL: MEMAKSA SEMUA LATAR BELAKANG MENJADI HITAM PEKAT
+task.spawn(function()
+    local CoreGui = game:GetService("CoreGui")
+    local ScreenGui = CoreGui:WaitForChild("WindUI", 10)
+    
+    if ScreenGui then
+        -- Mencari base frame utama UI Waguri kamu
+        local BaseUI = nil
+        for _, child in pairs(ScreenGui:GetChildren()) do
+            if child:IsA("GuiObject") and child.Name ~= "NotificationArea" then
+                BaseUI = child
+                break
+            end
+        end
+        
+        if BaseUI then
+            -- Padam sebarang ImageBackground Gojo jika pernah tercipta sebelum ini
+            if BaseUI:FindFirstChild("GojoFinalBg") then BaseUI.GojoFinalBg:Destroy() end
+            if BaseUI:FindFirstChild("GalaxyBackground") then BaseUI.GalaxyBackground:Destroy() end
+            
+            -- Paksa warna frame utama menu menjadi Hitam Pekat
+            if BaseUI:IsA("Frame") or BaseUI:IsA("CanvasGroup") then
+                BaseUI.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                BaseUI.BackgroundTransparency = 0 -- Hitam penuh tanpa tembus pandang
+            end
+            
+            -- Tukar semua background komponen dalaman (termasuk topbar butang "Gojo Hub") menjadi hitam
+            for _, obj in pairs(BaseUI:GetDescendants()) do
+                -- Mengesan butang topbar "Gojo Hub" yang kecil ketika di-minimize
+                if obj:IsA("TextLabel") and obj.Text == "Gojo Hub" then
+                    local header = obj.Parent
+                    if header and header:IsA("GuiObject") then
+                        header.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                        header.BackgroundTransparency = 0
+                        
+                        -- Buang sebarang custom background image pada topbar jika ada
+                        if header:FindFirstChild("TopbarGalaxy") then header.TopbarGalaxy:Destroy() end
+                        
+                        -- Kembalikan ikon topbar kecil kepada asal/buang ikon Gojo
+                        for _, img in pairs(header:GetDescendants()) do
+                            if img:IsA("ImageLabel") and img.Image ~= SwordIconID then
+                                img.Image = "rbxassetid://0" -- Kosongkan ikon Gojo
+                            end
+                        end
+                    end
+                end
+                
+                -- Memastikan tiada elemen hiasan lain yang bocor warna/gambar lama
+                if obj:IsA("ImageLabel") and not string.find(obj.Name:lower(), "icon") then
+                    if obj.Name == "GojoMangaBackground" or obj.Name == "CustomBackground" then
+                        obj:Destroy()
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 3. Membuat Tab Menu dengan Hiasan Ikon Pedang (Sword) di depan GUI
+local CombatTab = Window:Tab({ Title = "Combat", Icon = SwordIconID }) -- Menggunakan ikon Pedang di bahagian depan
+local VisualTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
+local MovementTab = Window:Tab({ Title = "Movement", Icon = "zap" })
+
+-- ==================== [ LOGIKA FITUR CHEAT ] ====================
+
+-- [ Fungsi Silent Aim ]
+local function getClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    for _, v in pairs(Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("HumanoidRootPart") and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(v.Character.HumanoidRootPart.Position)
+            if onScreen then
+                local distance = (Vector2.new(pos.X, pos.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude
+                if distance < shortestDistance then
+                    closestPlayer = v
+                    shortestDistance = distance
+                end
+            end
+        end
+    end
+    return closestPlayer
+end
+
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local method = getnamecallmethod()
+    local args = {...}
+    if getgenv().SilentAim and method == "FireServer" and tostring(self) == "MainEvent" or method == "FindPartOnRayWithIgnoreList" then
+        local target = getClosestPlayer()
+        if target and target.Character and target.Character:FindFirstChild("Head") then
+            if args[1] == "UpdateMousePos" then
+                args[2] = target.Character.Head.Position
+                return oldNamecall(self, unpack(args))
+            end
+        end
+    end
+    return oldNamecall(self, ...)
+end)
+
+-- [ Fungsi ESP All Players ]
+local function createESP(player)
+    if player == LocalPlayer then return end
+    local function applyESP(character)
+        local root = character:WaitForChild("HumanoidRootPart", 5)
+        if not root then return end
+        if character:FindFirstChild("ESPHighlight") then return end
+
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "ESPHighlight"
+        highlight.FillColor = Color3.fromRGB(255, 0, 0)
+        highlight.FillTransparency = 0.5
+        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        highlight.OutlineTransparency = 0
+        highlight.Adornee = character
+        highlight.Parent = character
+        highlight.Enabled = getgenv().ESP
+    end
+    if player.Character then applyESP(player.Character) end
+    player.CharacterAdded:Connect(applyESP)
+end
+
+for _, p in pairs(Players:GetPlayers()) do createESP(p) end
+Players.PlayerAdded:Connect(createESP)
+
+-- [ Fungsi Noclip ]
+RunService.Stepped:Connect(function()
+    if getgenv().Noclip and LocalPlayer.Character then
+        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+-- ==================== [ INTERFACE UI / TOGGLES ] ====================
+
+-- Fitur Menu Bersih (Tiada gambar anime perempuan sama sekali)
+CombatTab:Toggle({
+    Title = "Silent Aim (Undetected)",
+    Value = false,
+    Callback = function(state)
+        getgenv().SilentAim = state
+    end
+})
+
+VisualTab:Toggle({
+    Title = "ESP All Players",
+    Value = false,
+    Callback = function(state)
+        getgenv().ESP = state
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Character and p.Character:FindFirstChild("ESPHighlight") then
+                p.Character.ESPHighlight.Enabled = state
+            end
+        end
+    end
+})
+
+MovementTab:Toggle({
+    Title = "Noclip (Tembus Tembok)",
+    Value = false,
+    Callback = function(state)
+        getgenv().Noclip = state
+    end
+})
